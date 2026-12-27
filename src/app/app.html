@@ -447,6 +447,21 @@
           <p>{{ error }}</p>
         } @else if (dialog === 'settings') {
           <h2>設定 <small>OPTIONS</small></h2>
+          <h4>場景畫質</h4>
+          <div class="choices">
+            <button [class.chosen]="sceneMode === 'auto'" (click)="sceneMode = 'auto'; save()">自動</button>
+            <button [class.chosen]="sceneMode === 'detail'" (click)="sceneMode = 'detail'; save()">寫實</button>
+            <button [class.chosen]="sceneMode === 'classic'" (click)="sceneMode = 'classic'; save()">經典</button>
+          </div>
+          <p class="fine">
+            @if (sceneMode === 'auto') {
+              優先使用寫實材質，依執行效能調整 3D 解析度。省流量模式會採用經典場景。
+            } @else if (sceneMode === 'detail') {
+              使用實拍路面、擬真山景和車身反射，維持選定的解析度上限。
+            } @else {
+              使用原版繪製的山景與路面，減少下載量和顯示記憶體用量。
+            }
+          </p>
           <h4>3D 渲染解析度上限</h4>
           <div class="choices">
             @for (q of [540, 720, 1080]; track q) {

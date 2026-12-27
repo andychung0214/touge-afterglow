@@ -140,6 +140,23 @@ main {
 .inner .backdrop:after {
   opacity: 1;
 }
+main.in-race {
+  transform-origin: top left;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+}
+.in-race .race-tools button,
+.in-race .cam2,
+.in-race .countdown {
+  touch-action: none;
+}
+.in-race .world,
+.in-race .hud,
+.in-race .backdrop,
+.in-race .overlay {
+  position: absolute;
+}
 .in-race .backdrop {
   background: #0b1021;
 }
@@ -925,8 +942,8 @@ label {
 }
 .race-tools,
 .cam2 {
-  top: 12px;
-  right: 14px;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
   gap: 6px;
 }
 .cam2 {
@@ -1470,7 +1487,7 @@ label {
     width: 52px;
   }
   .touch {
-    bottom: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
   }
 }
 @media (pointer: coarse) {

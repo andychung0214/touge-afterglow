@@ -122,12 +122,51 @@ function glow(c: Pen, x: number, y: number, radius: number, color: string, opaci
   c.globalAlpha = 1;
 }
 
-export function skyDome(id: number, heading: number) {
+/** 兩側鏡像接成環景。保留頂端與底端的色階，避免仰視和下坡時露出邊緣。 */
+function valley(c: Pen, id: number, image: HTMLImageElement) {
+  const { width, height } = c.canvas;
+  const tileWidth = width / 2;
+  const y = [108, 130, 114, 132, 102, 96][id];
+  const h = Math.round(tileWidth / 3);
+  const offset = [1010, 380, 616, 1420, 1380, 1190][id];
+  const s = seasons[id];
+  c.fillStyle = s.land;
+  c.fillRect(0, 0, width, height);
+  for (let i = -1; i <= 1; i++) {
+    c.save();
+    c.translate(offset + i * tileWidth + (i ? tileWidth : 0), y);
+    c.scale(i ? -1 : 1, 1);
+    c.drawImage(image, 0, 0, tileWidth, h);
+    c.restore();
+  }
+  const zenith = c.createLinearGradient(0, 0, 0, y + 160);
+  zenith.addColorStop(0, s.top);
+  zenith.addColorStop(y / (y + 160), s.top);
+  zenith.addColorStop(1, s.top + '00');
+  c.fillStyle = zenith;
+  c.fillRect(0, 0, width, y + 161);
+  const base = c.createLinearGradient(0, y + h - 112, 0, y + h);
+  base.addColorStop(0, s.land + '00');
+  base.addColorStop(1, s.land);
+  c.fillStyle = base;
+  c.fillRect(0, y + h - 112, width, 113);
+  if (id === 3 || id === 4) {
+    c.fillStyle = id === 3 ? '#f772401c' : '#03515350';
+    c.fillRect(0, 0, width, height);
+  }
+}
+
+export function skyDome(id: number, heading: number, image?: HTMLImageElement) {
+  const c = pen(4096, 1024);
+  if (image) valley(c, id, image);
+  else paintedSky(c, id);
+  return projectSky(c, heading);
+}
+
+function paintedSky(c: Pen, id: number) {
   const s = seasons[id],
     rng = randomStream(id + 10);
-  const w = 4096,
-    h = 1024,
-    c = pen(w, h);
+  const { width: w, height: h } = c.canvas;
   const zenith = c.createLinearGradient(0, 0, 0, h);
   for (const [p, shade] of [
     [0, s.top],
@@ -236,6 +275,9 @@ export function skyDome(id: number, heading: number) {
       }
     }
   }
+}
+
+function projectSky(c: Pen, heading: number) {
   const panorama = map(c);
   panorama.wrapT = THREE.ClampToEdgeWrapping;
   // 方位角跨過 ±π 時的導數不連續，固定採樣層級以免接縫閃爍。
@@ -521,7 +563,24 @@ export const signs: Record<string, Region> = {
   slow: [1120, 1664, 172, 360],
 };
 
-export function atlas(id: number) {
+/** 以同一張樹木圖集配合賽道色溫，重用原本的樹木批次及透明邊界。 */
+function foliage(c: Pen, image: HTMLImageElement, id: number, index: number) {
+  const autumn = id === 1 || id === 3;
+  const slot = index < 4 ? index % 2 : autumn && index !== 5 ? 3 : 2;
+  const w = image.naturalWidth / 2;
+  const margin = [0.19, 0.07, 0, 0][slot] * w;
+  c.drawImage(image, (slot % 2) * w + margin, slot >= 2 ? w : 0, w - margin * 2, w, 5, 5, 502, 502);
+  c.globalCompositeOperation = 'source-atop';
+  const shade = c.createLinearGradient(0, 0, 0, 512);
+  const color = seasons[id].land;
+  shade.addColorStop(0, color + (seasons[id].night ? '48' : '09'));
+  shade.addColorStop(0.78, color + (seasons[id].night ? 'af' : '69'));
+  shade.addColorStop(1, '#101424c9');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, 512, 512);
+}
+
+export function atlas(id: number, forest?: HTMLImageElement) {
   const c = pen(2048, 2048),
     s = seasons[id];
   for (let i = 0; i < 8; i++) {
@@ -530,7 +589,8 @@ export function atlas(id: number) {
     c.beginPath();
     c.rect(4, 4, 504, 504);
     c.clip();
-    tree(c, i, s.leaf[i % 4], s.night);
+    if (forest) foliage(c, forest, id, i);
+    else tree(c, i, s.leaf[i % 4], s.night);
     c.restore();
   }
   const plate = (name: string, bg: string, draw: (w: number, h: number) => void) => {

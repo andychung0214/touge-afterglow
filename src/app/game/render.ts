@@ -4,6 +4,8 @@ import { createScenery } from './scenery';
 import { apex, clamp, Driver, type Setup, type Mode } from './drive';
 import type { Track } from './track';
 import { drawHud } from './hud';
+import type { Detail } from './detail';
+import { FrameBudget } from './frame-budget';
 
 function release(node: T.Object3D) {
   const materials = new Set<T.Material>();
@@ -35,7 +37,7 @@ export class Stage {
     });
     this.renderer.setClearColor(0, 0);
   }
-  resize(quality: number) {
+  resize(quality: number, resolution = 1) {
     const canvas = this.renderer.domElement;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -44,13 +46,14 @@ export class Stage {
       quality / Math.min(w, h),
       (quality * 16) / 9 / Math.max(w, h),
     );
-    if (
-      w > 0 &&
-      h > 0 &&
-      (canvas.width !== Math.floor(w * scale) || canvas.height !== Math.floor(h * scale))
-    ) {
-      this.renderer.setSize(Math.floor(w * scale), Math.floor(h * scale), false);
+    // 只降低 3D 緩衝區，保留儀表的完整解析度。長邊至少保留 960 像素或原始尺寸。
+    const ratio = Math.min(1, Math.max(resolution, 960 / (Math.max(w, h) * scale)));
+    const width = Math.floor(w * scale * ratio);
+    const height = Math.floor(h * scale * ratio);
+    if (width && height && (canvas.width !== width || canvas.height !== height)) {
+      this.renderer.setSize(width, height, false);
     }
+    return scale;
   }
   clear() {
     this.renderer.setScissorTest(false);
@@ -185,6 +188,7 @@ function tireMist(scene: T.Scene) {
 }
 
 export class RoadView {
+  private budget?: FrameBudget;
   private cars;
   private scenery;
   private mist;
@@ -199,14 +203,17 @@ export class RoadView {
     private quality: number,
     guide: boolean,
     private best?: number,
+    detail?: Detail,
+    adaptive = false,
   ) {
     stage.clear();
+    if (adaptive) this.budget = new FrameBudget();
     this.ctx = hud.getContext('2d')!;
     const scene = stage.scene;
-    this.scenery = createScenery(scene, track);
+    this.scenery = createScenery(scene, track, detail);
     this.mist = tireMist(scene);
     this.cars = drivers.map((d) => {
-      const car = createCar(d.setup.car, d.setup.paint);
+      const car = createCar(d.setup.car, d.setup.paint, track.id, !!detail);
       scene.add(car.root);
       return car;
     });
@@ -216,15 +223,18 @@ export class RoadView {
   render(dt: number, time: number, cockpit: boolean[], touch: boolean) {
     const { scene, camera, renderer } = this.stage;
     const canvas = renderer.domElement;
-    this.stage.resize(this.quality);
+    if (time > 0) this.budget?.sample(dt);
+    const hudScale = this.stage.resize(this.quality, this.budget?.scale);
     const { width: w, height: h, clientWidth: vw, clientHeight: vh } = canvas;
     if (!vw || !vh) return;
     const ctx = this.ctx;
-    if (ctx.canvas.width !== w || ctx.canvas.height !== h) {
-      ctx.canvas.width = w;
-      ctx.canvas.height = h;
+    const hudWidth = Math.floor(vw * hudScale),
+      hudHeight = Math.floor(vh * hudScale);
+    if (ctx.canvas.width !== hudWidth || ctx.canvas.height !== hudHeight) {
+      ctx.canvas.width = hudWidth;
+      ctx.canvas.height = hudHeight;
     }
-    ctx.setTransform(w / vw, 0, 0, h / vh, 0, 0);
+    ctx.setTransform(hudWidth / vw, 0, 0, hudHeight / vh, 0, 0);
     ctx.clearRect(0, 0, vw, vh);
     const views = this.mode === 'duel' ? 2 : 1;
     this.scenery.update(

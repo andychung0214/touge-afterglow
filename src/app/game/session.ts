@@ -3,12 +3,14 @@ import type { Track } from './track';
 import type { RaceState, RaceLink } from './network';
 import type { Soundtrack } from './audio';
 import { RoadView, Stage } from './render';
+import type { Detail } from './detail';
 
 export interface RaceOptions {
   mode: Mode;
   track: Track;
   setups: Setup[];
   quality: number;
+  adaptive: boolean;
   guide: boolean;
   best?: number;
   sound: Soundtrack;
@@ -35,11 +37,23 @@ export class Session {
     stage: Stage,
     hud: HTMLCanvasElement,
     readonly opt: RaceOptions,
+    detail?: Detail,
   ) {
     const { mode, track, setups, quality, guide, best, link } = opt;
     const lane = mode === 'time' ? 0 : link && !link.isHost ? 2 : -2;
     this.drivers = setups.map((setup, i) => new Driver(setup, i ? -lane : lane));
-    this.view = new RoadView(stage, hud, track, mode, this.drivers, quality, guide, best);
+    this.view = new RoadView(
+      stage,
+      hud,
+      track,
+      mode,
+      this.drivers,
+      quality,
+      guide,
+      best,
+      detail,
+      opt.adaptive,
+    );
     this.view.render(0, 0, this.cockpit, opt.touch);
   }
   get online() {

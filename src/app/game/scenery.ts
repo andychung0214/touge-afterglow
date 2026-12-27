@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Track, TrackSample } from './track';
+import type { Detail } from './detail';
+import { detailRoad, detailWall } from './surfaces';
 import {
   asphalt,
   atlas,
@@ -465,24 +467,40 @@ function buildSection(track: Track, start: number, end: number, materials: Recor
   return group;
 }
 
-export function createScenery(scene: THREE.Scene, track: Track) {
+export function createScenery(scene: THREE.Scene, track: Track, detail?: Detail) {
   const { id } = track;
   const style = seasons[id];
-  scene.fog = new THREE.Fog(style.mist, 46, style.night ? 316 : 380);
+  const mist = detail ? ['#435277', '#74878e', '#364b77', '#a66b54', '#385872', '#6183a2'][id] : style.mist;
+  scene.fog = new THREE.Fog(mist, 46, style.night ? 316 : 380);
   const hemi = new THREE.HemisphereLight(style.fill, 0x858292, style.night ? 1.8 : 2.2);
   const sun = new THREE.DirectionalLight(style.key, style.night ? 1.51 : 1.95);
   sun.position.set(22, 36, -27);
-  scene.add(hemi, sun, skyDome(id, track.sample(0).yaw));
+  scene.add(hemi, sun, skyDome(id, track.sample(0).yaw, detail?.sky));
 
-  const artwork = atlas(id);
+  const artwork = atlas(id, detail?.forest);
+  const foliageTint = detail ? [0x7c88bb, 0xffe4b3, 0x435586, 0xffbc84, 0x486779, 0xfffaec][id] : 0xffffff;
   const shared = { vertexColors: true, side: THREE.DoubleSide } as const;
   const materials = {
     metal: new THREE.MeshBasicMaterial(shared),
-    road: new THREE.MeshBasicMaterial({ ...shared, map: asphalt(id) }),
-    stone: new THREE.MeshBasicMaterial({ ...shared, map: masonry(id) }),
+    road: new THREE.MeshBasicMaterial({
+      ...shared,
+      map: detail ? detailRoad(id, detail.asphalt) : asphalt(id),
+    }),
+    stone: new THREE.MeshBasicMaterial({
+      ...shared,
+      map: detail ? detailWall(id, detail.concrete) : masonry(id),
+    }),
     slope: new THREE.MeshBasicMaterial({ ...shared, map: hillside(id) }),
     plates: new THREE.MeshBasicMaterial({ ...shared, map: artwork, alphaTest: 0.37 }),
-    trees: facingCamera(new THREE.MeshBasicMaterial({ ...shared, map: artwork, alphaTest: 0.43 })),
+    trees: facingCamera(
+      new THREE.MeshBasicMaterial({
+        ...shared,
+        map: artwork,
+        color: foliageTint,
+        // 擷取實心的葉叢，避免逆光時樹冠周圍浮現一圈灰白色。
+        alphaTest: detail ? 0.76 : 0.43,
+      }),
+    ),
     light: facingCamera(
       new THREE.MeshBasicMaterial({
         ...shared,

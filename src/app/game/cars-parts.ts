@@ -18,13 +18,7 @@ export class Surface {
   private readonly indices: number[] = [];
   private readonly color = new T.Color();
 
-  grid(
-    cols: number,
-    rows: number,
-    color: number,
-    face: Point,
-    point: (u: number, v: number) => Point,
-  ): void {
+  grid(cols: number, rows: number, color: number, face: Point, point: (u: number, v: number) => Point): void {
     const start = this.positions.length / 3;
     this.color.setHex(color);
     for (let j = 0; j <= rows; j++) {
@@ -37,12 +31,25 @@ export class Surface {
     const right = unit(point(1 / cols, 0)).sub(p);
     const up = unit(point(0, 1 / rows)).sub(p);
     const reversed = right.cross(up).dot(unit(face)) < 0;
+    // 輪圈圓心和輪拱切口會重疊。建立索引時略去面積為零的三角形。
+    const distinct = (a: number, b: number) => {
+      const p = this.positions,
+        i = 3 * a,
+        j = 3 * b;
+      return p[i] !== p[j] || p[i + 1] !== p[j + 1] || p[i + 2] !== p[j + 2];
+    };
     for (let j = 0; j < rows; j++) {
       for (let i = 0; i < cols; i++) {
         const a = start + j * (cols + 1) + i;
         const b = a + cols + 1;
-        if (reversed) this.indices.push(a, b, a + 1, b, b + 1, a + 1);
-        else this.indices.push(a, a + 1, b, b, a + 1, b + 1);
+        if (distinct(a, b) && distinct(a, a + 1)) {
+          if (reversed) this.indices.push(a, b, a + 1);
+          else this.indices.push(a, a + 1, b);
+        }
+        if (distinct(b + 1, b) && distinct(b + 1, a + 1)) {
+          if (reversed) this.indices.push(b, b + 1, a + 1);
+          else this.indices.push(b, a + 1, b + 1);
+        }
       }
     }
   }
@@ -103,37 +110,6 @@ export class Surface {
     geometry.computeVertexNormals();
     return new T.Mesh(geometry, material);
   }
-}
-
-/** 車漆與玻璃共用遠方天際線反射，不必為每台車重繪六面環境貼圖。 */
-export function lacquer(glass = false): T.MeshPhongMaterial {
-  const material = new T.MeshPhongMaterial({
-    vertexColors: true,
-    specular: glass ? 0x7790a4 : 0x393a41,
-    shininess: glass ? 110 : 56,
-    side: T.DoubleSide,
-  });
-  material.customProgramCacheKey = () => (glass ? 'tinted-glass' : 'clear-coat');
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
-      vec3 sight = normalize(vViewPosition);
-      vec3 ray = inverseTransformDirection(reflect(-sight,normal), viewMatrix);
-      float horizon = ray.y + .045*sin(7.*ray.x + ray.z) + .032*sin(13.*ray.z);
-      float litSky = smoothstep(-.02,.018,horizon);
-      float edge = pow(1. - clamp(dot(normal,sight),0.,1.), 3.);
-      vec3 skyline = mix(vec3(.46,.46,.55),vec3(.047,.105,.22),smoothstep(.0,.87,ray.y));
-      vec3 env = mix(vec3(.008,.013,.023), skyline, litSky);
-      float strip = abs(ray.y - .24*ray.z - .31 + .039*ray.x);
-      env += vec3(.14,.21,.26)*(1.-smoothstep(.012,.034,strip));
-      env += vec3(.22,.19,.15) * smoothstep(.962,.999,dot(ray,normalize(vec3(-1.,.18,-.4))));
-      outgoingLight += env * (${glass ? '.64' : '.14'} + edge*.86);
-      #include <opaque_fragment>
-    `,
-    );
-  };
-  return material;
 }
 
 export function lightPools(halfLength: number, halfWidth: number, lampOffset: number) {

@@ -1,5 +1,6 @@
 import * as T from 'three';
-import { blend, lacquer, lensGlow, lightPools, mix, Surface, tau, type Point } from './cars-parts';
+import { finishes } from './cars-reflection';
+import { blend, lensGlow, lightPools, mix, Surface, tau, type Point } from './cars-parts';
 
 const trim = 0x10131b,
   rubber = 0x0e1016,
@@ -163,11 +164,7 @@ function registration(id: number, number: string, z: number, y: number) {
       ctx.fillStyle = '#153b31';
       ctx.textAlign = 'center';
       ctx.font = 'bold 46px sans-serif';
-      ctx.fillText(
-        ['群馬  55', '群馬  301', '品川  303', '横浜  53', '宇都宮  54', '熊谷  57'][id],
-        192,
-        57,
-      );
+      ctx.fillText(['群馬  55', '群馬  301', '品川  303', '横浜  53', '宇都宮  54', '熊谷  57'][id], 192, 57);
       ctx.font = 'bold 51px sans-serif';
       ctx.fillText('と', 46, 140);
       ctx.font = 'bold 105px Arial';
@@ -187,7 +184,7 @@ function registration(id: number, number: string, z: number, y: number) {
   return mesh;
 }
 
-export function createCar(id: number, paint?: string) {
+export function createCar(id: number, paint?: string, trackId?: number, reflections = true) {
   if (!profiles[id]) id = 0;
   const model = profiles[id];
   const { front, nose, tail, r, wb, h, cabin, number, spokes } = model;
@@ -224,8 +221,7 @@ export function createCar(id: number, paint?: string) {
     if (z > baseC) return mix(hatch, tail, clamp((z - baseC) / (end - baseC)));
     return mix(cowl, hatch, (z - baseA) / (baseC - baseA));
   };
-  const edgeZ = (x: number, sign: number) =>
-    sign * (l - cut * Math.pow(Math.abs(x) / width(sign * end), 4));
+  const edgeZ = (x: number, sign: number) => sign * (l - cut * Math.pow(Math.abs(x) / width(sign * end), 4));
   const wheelDistance = (z: number) => Math.min(Math.abs(z - front), Math.abs(z - rear));
   const lowerColor = panda ? trim : id === 5 ? 0x858b91 : color;
   const belt = (z: number) => deck(z) - (rounded ? 0.09 : 0.077);
@@ -353,9 +349,7 @@ export function createCar(id: number, paint?: string) {
       low: number,
       high: number,
     ) =>
-      target.grid(14, 4, shade, [0, 1, s], (u, v) =>
-        windscreen(s, mix(start, finish, u), mix(low, high, v)),
-      );
+      target.grid(14, 4, shade, [0, 1, s], (u, v) => windscreen(s, mix(start, finish, u), mix(low, high, v)));
     screenStrip(matte, trim, -1, 1, 0, 0.044);
     screenStrip(matte, trim, -1, 1, 0.945, 1);
     const span = s === 1 ? (rounded ? 0.96 : 0.858) : 0.947;
@@ -515,14 +509,11 @@ export function createCar(id: number, paint?: string) {
       lamps.box(x, top - 0.09, z - 0.031, 0.222, 0.107, 0.012, white);
       for (const a of sides) {
         const px = x + a * 0.139;
-        matte.quad(
-          [px, y - 0.005, z],
-          [px, top, z],
-          [px, top - 0.085, z + 0.276],
-          [px, y, z + 0.276],
-          trim,
-          [a, 0, 0],
-        );
+        matte.quad([px, y - 0.005, z], [px, top, z], [px, top - 0.085, z + 0.276], [px, y, z + 0.276], trim, [
+          a,
+          0,
+          0,
+        ]);
       }
       body.grid(1, 1, color, [0, 1, 0], (u, v) => [
         x + 0.29 * (u - 0.5),
@@ -611,8 +602,7 @@ export function createCar(id: number, paint?: string) {
       panel(lamps, 1, x + s * 0.146, lower, 0.153, 0.078, amber, 0.032);
       panel(lamps, 1, x - s * 0.171, lower, 0.097, 0.07, 0xd9e0df, 0.032);
       panel(matte, 1, x + s * 0.056, lampY, 0.012, 0.187, trim, 0.035);
-      for (let i = 0; i < 8; i++)
-        panel(lamps, 1, x - 0.21 + 0.06 * i, upper, 0.006, 0.078, 0xff5545, 0.035);
+      for (let i = 0; i < 8; i++) panel(lamps, 1, x - 0.21 + 0.06 * i, upper, 0.006, 0.078, 0xff5545, 0.035);
     }
     panel(matte, 1, s * 0.602, 0.306, 0.176, 0.059, trim, 0.025);
     panel(lamps, 1, s * 0.602, 0.306, 0.149, 0.033, 0xad1721, 0.032);
@@ -698,10 +688,11 @@ export function createCar(id: number, paint?: string) {
 
   const brakeLight = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   brakeLight.color.setRGB(0.72, 0.48, 0.4);
+  const finish = finishes(root, trackId, reflections);
   const pools = lightPools(l, w, lampOffset);
   root.add(
-    body.mesh(lacquer()),
-    glass.mesh(lacquer(true)),
+    body.mesh(finish.paint),
+    glass.mesh(finish.glass),
     matte.mesh(new T.MeshPhongMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 24 })),
     lamps.mesh(new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })),
     brakes.mesh(brakeLight),
@@ -724,6 +715,7 @@ export function createCar(id: number, paint?: string) {
     }
   }
   function update(speed: number, steer: number, brake: boolean, dt: number) {
+    if (reflections) finish.travel.value = (finish.travel.value + (speed * dt) / 104) % 1;
     const angle = (-steer * 0.42) / (1 + Math.abs(speed) * 0.028);
     for (const hub of steering) hub.rotation.y = angle;
     for (const rim of wheels) rim.rotation.x = (rim.rotation.x - (speed * dt) / r) % tau;

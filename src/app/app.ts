@@ -6,6 +6,8 @@ import { chapters, clamp, clock, fleet, specs, stock, type Mode, type Setup } fr
 import { tracks, type Track } from './game/track';
 import { Soundtrack } from './game/audio';
 import { RaceLink } from './game/network';
+import { fitRaceViewport } from './game/race-viewport';
+import { prepare as prepareDetail, useDetail, type SceneMode } from './game/detail';
 import type { Session } from './game/session';
 import type { Stage, Showroom } from './game/render';
 
@@ -44,12 +46,24 @@ export class App {
   private dragStart?: number;
   private tipTimer?: number;
   private currentScreen: Screen = 'home';
+  private releaseViewport?: () => void;
   get screen() {
     return this.currentScreen;
   }
   set screen(value: Screen) {
+    if (value === 'race' && !this.releaseViewport) {
+      this.releaseViewport = fitRaceViewport(this.gl.nativeElement.parentElement!);
+    } else if (value !== 'race' && this.releaseViewport) {
+      this.releaseViewport();
+      this.releaseViewport = undefined;
+    }
     this.currentScreen = value;
     this.gl?.nativeElement.parentElement?.scrollTo(0, 0);
+  }
+  ngOnDestroy() {
+    this.releaseViewport?.();
+    this.stop();
+    clearTimeout(this.tipTimer);
   }
   from: Screen = 'home';
   dialog: '' | 'settings' | 'help' = '';
@@ -81,6 +95,7 @@ export class App {
   ] as const;
   sound = new Soundtrack();
   quality = 1080;
+  sceneMode: SceneMode = 'auto';
   guide = false;
   touch = matchMedia('(pointer: coarse)').matches;
   fullscreen = false;
@@ -105,6 +120,7 @@ export class App {
         this.guide = saved.guide;
         this.touch = saved.touch ?? this.touch;
         this.quality = saved.quality;
+        this.sceneMode = saved.sceneMode ?? 'auto';
         this.scores = saved.scores;
         Object.assign(this.sound, saved.audio);
         this.sound.adjust();
@@ -126,6 +142,7 @@ export class App {
           guide: this.guide,
           touch: this.touch,
           quality: this.quality,
+          sceneMode: this.sceneMode,
           scores: this.scores,
           audio: { muted, volume, effects },
         }),
@@ -283,13 +300,17 @@ export class App {
   }
   release(e: PointerEvent) {
     const key = this.keys.get(e.pointerId);
-    if (key) this.session?.held.delete(key);
     this.keys.delete(e.pointerId);
+    if (key && [...this.keys.values()].includes(key)) return;
+    if (key) this.session?.held.delete(key);
     (e.currentTarget as HTMLElement).classList.remove('pushed');
   }
   releaseKeys() {
     this.session?.held.clear();
     this.keys.clear();
+    this.gl.nativeElement.parentElement
+      ?.querySelectorAll('.touch .pushed')
+      .forEach((el) => el.classList.remove('pushed'));
   }
   select(index: number) {
     this.focus = index;
@@ -415,9 +436,6 @@ export class App {
   async prepare() {
     this.screen = 'loading';
     const token = ++this.token;
-    const stage = await this.stageReady();
-    const { Session } = await import('./game/session');
-    if (token !== this.token) return;
     const setups: Setup[] = [this.setup];
     if (this.mode === 'story') setups.push(stock(this.chapter.car));
     if (this.duel) setups.push(this.builds[1][this.cars[1]]);
@@ -426,19 +444,33 @@ export class App {
       if (!this.link.isHost) this.trackId = opp.track;
       setups.push({ ...stock(opp.car), paint: opp.paint });
     }
-    this.session = new Session(stage, this.hud.nativeElement, {
-      mode: this.mode,
-      track: this.track,
-      setups,
-      quality: this.quality,
-      guide: this.guide,
-      best: this.best,
-      sound: this.sound,
-      link: this.link,
-      touch: this.touch,
-      notify: this.notify,
-      done: () => this.finish(),
-    });
+    const enhanced = useDetail(this.sceneMode);
+    const [stage, { Session }, detail] = await Promise.all([
+      this.stageReady(),
+      import('./game/session'),
+      enhanced ? prepareDetail(this.track) : undefined,
+    ]);
+    if (token !== this.token) return;
+    if (enhanced && !detail) this.tip('寫實材質載入逾時或失敗，這場比賽改用經典場景。');
+    this.session = new Session(
+      stage,
+      this.hud.nativeElement,
+      {
+        mode: this.mode,
+        track: this.track,
+        setups,
+        quality: this.quality,
+        adaptive: this.sceneMode === 'auto',
+        guide: this.guide,
+        best: this.best,
+        sound: this.sound,
+        link: this.link,
+        touch: this.touch,
+        notify: this.notify,
+        done: () => this.finish(),
+      },
+      detail,
+    );
   }
   begin(seconds = 3) {
     if (!this.session) return;
