@@ -1,0 +1,536 @@
+<main [class.in-race]="screen === 'race'" [class.inner]="screen !== 'home'">
+  <div class="backdrop"></div>
+  <canvas
+    #gl
+    class="world"
+    [class.garage-view]="screen === 'garage'"
+    [class.live]="screen === 'race' || screen === 'result' || screen === 'loading'"
+    (pointerdown)="drag($event)"
+    (pointermove)="drag($event)"
+    (pointerup)="drag($event)"
+    (pointercancel)="drag($event)"
+    aria-label="3D 賽車場景"
+  ></canvas>
+  <canvas #hud class="hud" [hidden]="screen !== 'race'" aria-label="賽車儀表及路線圖"></canvas>
+  @if (screen !== 'race' && screen !== 'loading' && screen !== 'result') {
+    <nav class="tools" aria-label="遊戲選項">
+      <button
+        (click)="mute()"
+        [attr.aria-label]="sound.muted ? '開啟音效' : '靜音'"
+        [title]="sound.muted ? '開啟音效' : '靜音'"
+      >
+        <i-g [name]="sound.muted ? 'VolumeX' : 'Volume2'" />
+      </button>
+      <button (click)="dialog = 'settings'" title="設定" aria-label="設定"><i-g name="Settings" /></button>
+      <button (click)="full()" title="全螢幕" aria-label="全螢幕">
+        <i-g [name]="fullscreen ? 'Minimize' : 'Maximize'" />
+      </button>
+    </nav>
+  }
+  @switch (screen) {
+    @case ('home') {
+      <div class="home">
+        <h1>
+          <img class="logo" src="logo.svg" alt="TOUGE AFTERGLOW" /><span class="tagline"
+            ><b></b>峠・殘光<b></b
+          ></span>
+        </h1>
+        <nav class="modes" aria-label="遊戲模式">
+          @for (item of menu; track item.id; let i = $index) {
+            <button
+              class="mode"
+              [class.active]="focus === i"
+              (pointerenter)="focus = i"
+              (focus)="focus = i"
+              (click)="select(i)"
+            >
+              <i-g [name]="item.icon" /><strong>{{ item.label }}</strong
+              ><small>{{ item.en }}</small
+              ><i-g class="chevs" name="ChevronsRight" />
+            </button>
+          }
+          <div class="more">
+            <button
+              [class.active]="focus === 4"
+              (pointerenter)="focus = 4"
+              (focus)="focus = 4"
+              (click)="select(4)"
+            >
+              <i-g name="CarFront" />車庫
+            </button>
+            <button
+              [class.active]="focus === 5"
+              (pointerenter)="focus = 5"
+              (focus)="focus = 5"
+              (click)="select(5)"
+            >
+              <i-g name="Trophy" />排行榜
+            </button>
+          </div>
+        </nav>
+      </div>
+      <footer>
+        <div class="instructions">
+          <span><kbd>↑</kbd><kbd>↓</kbd> 選擇</span><span><kbd>Enter</kbd> 確認</span>
+          <button (click)="dialog = 'help'"><i-g name="Gamepad2" />操作說明</button>
+        </div>
+        <button class="track" (click)="mute()" aria-label="背景音樂開關">
+          <span class="bars" [class.silent]="sound.muted || sound.music.paused"
+            ><b></b><b></b><b></b><b></b><b></b></span
+          >REDLINE <em>/</em> 150 BPM
+        </button>
+      </footer>
+    }
+    @case ('setup') {
+      <section class="panel">
+        <header>
+          <button class="back" (click)="back()" aria-label="返回"><i-g name="ArrowLeft" /></button>
+          <h2>
+            {{ info.label }}<small>{{ info.en }}</small>
+          </h2>
+        </header>
+        <div class="cols">
+          <div class="list">
+            @for (t of tracks; track t.id) {
+              <button
+                class="road"
+                [class.chosen]="t.id === trackId"
+                (click)="chooseTrack(t.id)"
+                [attr.aria-disabled]="mode === 'story' && t.id > unlocked"
+              >
+                <small>0{{ t.id + 1 }}</small
+                ><b>{{ t.name }}</b
+                ><span>{{ t.english }}</span>
+                @if (mode === 'story' && t.id > unlocked) {
+                  <i-g name="Lock" />
+                } @else if (mode === 'story' && t.id < unlocked) {
+                  <i-g name="Check" />
+                } @else {
+                  <i-g name="ChevronRight" />
+                }
+              </button>
+            }
+          </div>
+          <div class="detail">
+            <div class="road-map">
+              <div>
+                <small>DOWNHILL &nbsp; / &nbsp; 0{{ trackId + 1 }}</small>
+                <h3>{{ track.name }}</h3>
+                <b>{{ (track.length / 1000).toFixed(2) }} km</b>　↓ {{ track.drop.toFixed(0) }} m　{{
+                  conditions[trackId]
+                }}
+              </div>
+              <svg viewBox="0 0 280 150" aria-label="路線圖">
+                <path
+                  [attr.d]="route.path"
+                  fill="none"
+                  stroke="white"
+                  stroke-width="3"
+                  stroke-linejoin="round"
+                />
+                <circle
+                  [attr.cx]="route.start[0]"
+                  [attr.cy]="route.start[1]"
+                  r="6"
+                  fill="#ff482b"
+                  stroke="white"
+                  stroke-width="2"
+                />
+                <rect
+                  [attr.x]="route.end[0] - 4"
+                  [attr.y]="route.end[1] - 4"
+                  width="8"
+                  height="8"
+                  fill="white"
+                />
+              </svg>
+            </div>
+            @if (mode === 'story') {
+              <h4>第 {{ trackId + 1 }} 章　{{ chapter.name }}</h4>
+              <p>{{ chapter.text }}</p>
+              <div class="rival">
+                對手　{{ chapter.driver }} <small>{{ fleet[chapter.car].id }}</small>
+              </div>
+            } @else if (mode === 'time') {
+              <h4>個人最佳　{{ best ? clock(best) : '--:--.---' }}</h4>
+              <p>單車下坡，以最短時間抵達終點。跟著路線提示切入彎心，紅色路段提前減速。</p>
+            } @else if (duel) {
+              <p>同機上下分割畫面。P1 使用 WASD 和空白鍵，P2 使用方向鍵和右 Shift。先到終點者獲勝。</p>
+            } @else {
+              <h4>好友房間</h4>
+              <p>房主選擇山道，雙方各自選車。兩車可穿越彼此，以完賽時間決勝負。</p>
+            }
+            <div class="cars">
+              @for (i of duel ? [0, 1] : [0]; track i) {
+                <button class="choose-car" (click)="showGarage(i)">
+                  <i-g name="CarFront" />
+                  <div>
+                    <small>{{ duel ? 'P' + (i + 1) + ' · ' : '' }}{{ fleet[cars[i]].make }}</small
+                    ><b>{{ fleet[cars[i]].id }}</b>
+                  </div>
+                  <i-g name="Wrench" />
+                </button>
+              }
+            </div>
+            <div class="action-row">
+              <mat-slide-toggle [checked]="guide" (change)="guide = $event.checked; save()"
+                >路線提示</mat-slide-toggle
+              >
+              <button class="primary" (click)="start()">
+                {{ mode === 'online' ? '進入房間' : '開始比賽' }}<i-g name="ChevronsRight" />
+              </button>
+            </div>
+          </div>
+        </div>
+        <button class="text-link" (click)="dialog = 'help'"><i-g name="Gamepad2" />操作說明</button>
+      </section>
+    }
+    @case ('garage') {
+      <section class="panel garage">
+        <header>
+          <button class="back" (click)="back()" aria-label="返回"><i-g name="ArrowLeft" /></button>
+          <h2>
+            車庫<small>GARAGE {{ from === 'setup' && duel ? ' / P' + (player + 1) : '' }}</small>
+          </h2>
+        </header>
+        <div class="showcase">
+          <small>{{ stats.make }}　/　{{ stats.id }}</small>
+          <h3>{{ stats.name }}</h3>
+          <div class="rotate">
+            <button aria-label="上一輛" (click)="cycle(-1)"><i-g name="ChevronLeft" /></button>
+            <button aria-label="下一輛" (click)="cycle(1)"><i-g name="ChevronRight" /></button>
+          </div>
+          <div class="specs">
+            {{ stats.layout }} <span></span> {{ stats.power }} PS <span></span> {{ stats.kg }} KG
+            <span></span> {{ stats.top.toFixed(0) }} KM/H
+          </div>
+        </div>
+        <div class="tune">
+          <h4>
+            車身塗裝 <small>{{ paintNames[palette.indexOf(setup.paint)] }}</small>
+          </h4>
+          <div class="colors">
+            @for (c of palette; track $index) {
+              <button
+                [style.background-color]="c"
+                [class.picked]="c === setup.paint"
+                [attr.aria-label]="paintNames[$index]"
+                (click)="paint(c)"
+              ></button>
+            }
+          </div>
+          @for (m of mods; track m.key) {
+            <h4>{{ m.label }}</h4>
+            <div class="choices">
+              @for (choice of m.choices; track choice) {
+                <button [class.chosen]="setup[m.key] === $index" (click)="setup[m.key] = $index; save()">
+                  {{ choice }}
+                </button>
+              }
+            </div>
+          }
+          <p>強化引擎可提升馬力，熱熔胎增加抓地力，縮短齒比有利出彎加速，但極速會降低。</p>
+          <div class="action-row">
+            <button (click)="resetSetup()"><i-g name="RotateCcw" />復原</button
+            ><button class="primary" (click)="back()">選用車輛<i-g name="Check" /></button>
+          </div>
+        </div>
+      </section>
+    }
+    @case ('ranking') {
+      <section class="panel">
+        <header>
+          <button class="back" (click)="back()" aria-label="返回"><i-g name="ArrowLeft" /></button>
+          <h2>排行榜<small>LOCAL RECORDS</small></h2>
+        </header>
+        <div class="ranking">
+          <div class="action-row">
+            <button (click)="chooseTrack(trackId - 1)" aria-label="上一條賽道">
+              <i-g name="ChevronLeft" />
+            </button>
+            <h3>{{ track.name }}</h3>
+            <button (click)="chooseTrack(trackId + 1)" aria-label="下一條賽道">
+              <i-g name="ChevronRight" />
+            </button>
+          </div>
+          <div class="score">
+            <b>#</b><span>車款</span><span>完賽時間</span><span>甩尾得分</span><span>日期</span>
+          </div>
+          @for (s of scores[trackId]; track $index) {
+            <div class="score">
+              <b>{{ $index + 1 }}</b
+              ><span>{{ fleet[s.car].id }}</span
+              ><strong>{{ clock(s.time) }}</strong
+              ><span>{{ s.drift }}</span
+              ><span>{{ s.date }}</span>
+            </div>
+          } @empty {
+            <div class="empty">
+              <i-g name="Trophy" />
+              <p>這條山道還沒有本機完賽紀錄。</p>
+              <button class="primary" (click)="select(1)">計時挑戰<i-g name="ChevronsRight" /></button>
+            </div>
+          }
+          <p>每條山道保留這台裝置最快的 10 筆成績。</p>
+        </div>
+      </section>
+    }
+    @case ('lobby') {
+      @if (link; as net) {
+        <div class="overlay">
+          <section class="dialog">
+            <header>
+              <button class="back" (click)="back()" aria-label="返回"><i-g name="ArrowLeft" /></button>
+              <h2>連線競技<small>HEAD TO HEAD</small></h2>
+            </header>
+            @if (net.remote) {
+              <h3>{{ tracks[net.isHost ? trackId : net.remote.track].name }}</h3>
+              <h4>{{ stats.id }}　VS　{{ fleet[net.remote.car].id }}</h4>
+              @if (net.isHost && net.ready) {
+                <button class="primary" (click)="net.begin()">開始比賽<i-g name="ChevronsRight" /></button>
+              }
+            } @else if (!manual) {
+              @if (net.code) {
+                <button class="room" (click)="copy(net.code)">{{ net.code }} <i-g name="Copy" /></button>
+              } @else {
+                <button class="primary wide" (click)="net.host()">
+                  建立房間 · {{ track.name }}<i-g name="Globe" />
+                </button>
+                <div class="join">
+                  <input
+                    placeholder="輸入 6 位房間碼"
+                    maxlength="6"
+                    [(ngModel)]="code"
+                    (keyup.enter)="net.join(code)"
+                  /><button (click)="net.join(code)">加入房間</button>
+                </div>
+              }
+              <button class="text-link" (click)="net.close(); manual = true">手動連線</button>
+            } @else {
+              <p>房主產生邀請碼傳給對手。對手貼上邀請碼並產生回覆碼，再由房主貼上回覆碼完成連線。</p>
+              @if (!net.signal) {
+                <button class="primary" (click)="net.offer()">產生邀請碼</button>
+              }
+              @if (net.signal) {
+                <textarea readonly [value]="net.signal" aria-label="本機連線碼"></textarea>
+                <button class="text-link" (click)="copy(net.signal)">
+                  <i-g name="Copy" />複製{{ net.isHost ? '邀請碼' : '回覆碼' }}
+                </button>
+              }
+              @if (!net.signal || net.isHost) {
+                <textarea
+                  [(ngModel)]="exchange"
+                  [placeholder]="net.signal ? '貼上對手的回覆碼' : '貼上房主的邀請碼'"
+                ></textarea>
+                <button (click)="net.signal ? net.accept(exchange) : net.answer(exchange)">
+                  {{ net.signal ? '完成連線' : '產生回覆碼' }}
+                </button>
+              }
+              <button class="text-link" (click)="net.close(); manual = false">返回房間碼配對</button>
+            }
+            <p aria-live="polite">{{ net.status }}</p>
+            <p class="fine">
+              僅與信任的朋友分享連線碼。WebRTC 直連可能讓雙方得知彼此的網路位址，部分網路會限制連線。
+            </p>
+          </section>
+        </div>
+      }
+    }
+    @case ('loading') {
+      <div class="overlay loading">
+        <div>
+          <small>LOADING / {{ track.english }}</small>
+          <h3>{{ track.name }}</h3>
+          <div class="loader"></div>
+        </div>
+      </div>
+    }
+    @case ('race') {
+      @if (session; as s) {
+        <div class="race-tools">
+          <button aria-label="切換視角" (click)="s.camera()"><i-g name="Camera" /></button>
+          <button aria-label="暫停" (click)="s.pause()"><i-g name="Pause" /></button>
+        </div>
+        @if (duel) {
+          <button class="cam2" aria-label="切換 P2 視角" (click)="s.camera(1)">
+            <i-g name="Camera" />
+          </button>
+        }
+        @if (s.message) {
+          <div class="countdown" [class.waiting]="s.message.length > 3">{{ s.message }}</div>
+        }
+        @if (touch) {
+          @for (i of duel ? [0, 1] : [0]; track i) {
+            <div class="touch" [class.upper]="duel && i === 0">
+              @for (
+                key of i === 0
+                  ? ['KeyA', 'KeyD', 'Space', 'KeyS', 'KeyW']
+                  : ['ArrowLeft', 'ArrowRight', 'ShiftRight', 'ArrowDown', 'ArrowUp'];
+                track key
+              ) {
+                <button
+                  (pointerdown)="press($event, key)"
+                  (lostpointercapture)="release($event)"
+                  (pointercancel)="release($event)"
+                  (pointerup)="release($event)"
+                >
+                  {{ ['‹', '›', '甩尾', '煞車', '油門'][$index] }}
+                </button>
+              }
+            </div>
+          }
+        }
+        @if (s.paused) {
+          <div class="overlay">
+            <section class="dialog compact">
+              <h2>
+                {{ s.online ? '比賽進行中' : '暫停' }}<small>{{ track.english }}</small>
+              </h2>
+              <button class="primary wide" (click)="s.pause()"><i-g name="Play" />繼續比賽</button>
+              @if (!s.online) {
+                <button (click)="start()"><i-g name="RotateCcw" />重新開始</button>
+              }
+              <button (click)="mute()">
+                <i-g [name]="sound.muted ? 'VolumeX' : 'Volume2'" />{{ sound.muted ? '開啟音效' : '靜音' }}
+              </button>
+              <button (click)="returnSetup()"><i-g name="ArrowLeft" />離開比賽</button>
+            </section>
+          </div>
+        }
+      }
+    }
+    @case ('result') {
+      <div class="overlay">
+        <section class="dialog finish">
+          <small>FINISH　/　{{ track.english }}</small>
+          <h2>
+            {{
+              mode === 'time'
+                ? newBest
+                  ? '刷新紀錄'
+                  : '挑戰完成'
+                : duel
+                  ? won
+                    ? 'P1 獲勝'
+                    : 'P2 獲勝'
+                  : won
+                    ? '勝利'
+                    : '惜敗'
+            }}
+          </h2>
+          <h3>{{ clock(driver.finish!) }}</h3>
+          @if (opponent) {
+            <h4>{{ duel ? 'P2' : '對手' }}　{{ opponent.finish ? clock(opponent.finish) : '尚未完賽' }}</h4>
+          }
+          <p>甩尾 {{ driver.points.toFixed(0) }} 分　·　最高時速 {{ driver.maxSpeed }} km/h</p>
+          @if (mode === 'story' && won) {
+            <p>{{ chapter.end }}</p>
+          }
+          <div class="action-row">
+            <button (click)="home()">主選單</button>
+            @if (mode === 'story' && won && trackId < 5) {
+              <button class="primary" (click)="next()">下一章<i-g name="ChevronsRight" /></button>
+            } @else {
+              <button class="primary" (click)="returnSetup()">選擇賽道<i-g name="ChevronRight" /></button>
+            }
+          </div>
+        </section>
+      </div>
+    }
+  }
+  @if (dialog || error) {
+    <div class="overlay" (click)="back()">
+      <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <button class="close" (click)="back()" aria-label="關閉"><i-g name="X" /></button>
+        @if (error) {
+          <h2>載入失敗</h2>
+          <p>{{ error }}</p>
+        } @else if (dialog === 'settings') {
+          <h2>設定 <small>OPTIONS</small></h2>
+          <h4>3D 渲染解析度上限</h4>
+          <div class="choices">
+            @for (q of [540, 720, 1080]; track q) {
+              <button [class.chosen]="quality === q" (click)="quality = q; save()">
+                {{ q === 1080 ? '1920×1080' : q === 720 ? '1280×720' : '960×540' }}
+              </button>
+            }
+          </div>
+          <label
+            >背景音樂<input
+              aria-label="背景音樂音量"
+              type="range"
+              min="0"
+              max="1"
+              step=".01"
+              [(ngModel)]="sound.volume"
+              (ngModelChange)="save()"
+          /></label>
+          <label
+            >引擎與音效<input
+              aria-label="引擎與音效音量"
+              type="range"
+              min="0"
+              max="1"
+              step=".01"
+              [(ngModel)]="sound.effects"
+              (ngModelChange)="save()"
+              (change)="sound.cue()"
+          /></label>
+          <label
+            ><mat-slide-toggle [checked]="touch" (change)="touch = $event.checked; save()"
+              >觸控按鈕</mat-slide-toggle
+            ><mat-slide-toggle [checked]="guide" (change)="guide = $event.checked; save()"
+              >路線提示</mat-slide-toggle
+            ></label
+          >
+          <button class="text-link" (click)="dialog = 'help'"><i-g name="Gamepad2" />操作說明</button>
+          <p class="fine">
+            路線 ©
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+              >OpenStreetMap contributors</a
+            >　標高改編自<a
+              href="https://maps.gsi.go.jp/development/ichiran.html"
+              target="_blank"
+              rel="noopener"
+              >日本國土地理院</a
+            >　<a
+              href="https://github.com/andychung0214/touge-afterglow/blob/main/TRACKS.md"
+              target="_blank"
+              rel="noopener"
+              >賽道資料</a
+            >
+          </p>
+        } @else {
+          <h2>操作說明<small>CONTROLS</small></h2>
+          <div class="bindings">
+            @for (
+              row of [
+                ['操作', '單人 / P1', 'P2'],
+                ['加速、煞車', 'W / S', '↑ / ↓'],
+                ['左轉、右轉', 'A / D', '← / →'],
+                ['手煞車甩尾', 'Space', '右 Shift'],
+                ['切換視角', 'C', 'M'],
+                ['暫停', 'Esc / P', ''],
+                ['重新開始', 'R', ''],
+              ];
+              track row[0]
+            ) {
+              <div>
+                @for (cell of row; track $index) {
+                  <span>{{ cell }}</span>
+                }
+              </div>
+            }
+          </div>
+          <p>
+            單人也可用方向鍵。入彎前減速，轉向時短按手煞車，出彎鬆開手煞車，反打方向並補油。緊跟前車可利用尾流加速。
+          </p>
+          <p>手機建議橫向遊玩。連線競技無法暫停或重新開始。</p>
+        }
+      </section>
+    </div>
+  }
+  @if (toast) {
+    <div class="toast" role="status">{{ toast }}</div>
+  }
+</main>
