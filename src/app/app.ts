@@ -43,7 +43,14 @@ export class App {
   private token = 0;
   private dragStart?: number;
   private tipTimer?: number;
-  screen: Screen = 'home';
+  private currentScreen: Screen = 'home';
+  get screen() {
+    return this.currentScreen;
+  }
+  set screen(value: Screen) {
+    this.currentScreen = value;
+    this.gl?.nativeElement.parentElement?.scrollTo(0, 0);
+  }
   from: Screen = 'home';
   dialog: '' | 'settings' | 'help' = '';
   mode: Mode = 'story';

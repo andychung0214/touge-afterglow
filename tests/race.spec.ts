@@ -62,7 +62,14 @@ test('手機直向選單、橫向操作鍵與車庫', async ({ browser }) => {
     await expect(el).toBeInViewport({ ratio: 0.99 });
   await page.getByRole('button', { name: /計時挑戰/ }).tap();
   await page.getByRole('button', { name: /AE86/ }).tap();
+  await page.setViewportSize({ width: 375, height: 667 });
   await page.getByRole('button', { name: '下一輛' }).tap();
+  await page.locator('main').evaluate((m) => (m.scrollTop = m.scrollHeight));
+  const preview = await page.locator('.garage-view').boundingBox();
+  const settings = await page.locator('.tune').boundingBox();
+  expect(preview!.y).toBeLessThan(0);
+  expect(preview!.y + preview!.height).toBeLessThan(settings!.y);
+  await page.getByRole('button', { name: '群青' }).tap();
   await page.getByRole('button', { name: '選用車輛' }).tap();
   await page.setViewportSize({ width: 844, height: 390 });
   await page.getByRole('button', { name: '開始比賽' }).tap();

@@ -431,9 +431,11 @@ kbd:last-of-type {
     transform: scaleY(0.34);
   }
 }
-.panel {
-  height: 100%;
+main:has(> .panel) {
   overflow-y: auto;
+}
+.panel {
+  min-height: 100%;
   padding: max(3.8vh, env(safe-area-inset-top)) var(--pad) 3vh;
 }
 header,
@@ -668,6 +670,8 @@ label {
 }
 .garage-view.world {
   display: block;
+  position: absolute;
+  mask-image: linear-gradient(to top, transparent, #000 12%);
   top: 24%;
   height: 55%;
   left: 4%;
@@ -1108,14 +1112,14 @@ label {
 @media (max-width: 700px) and (orientation: portrait) {
   .backdrop {
     background-image:
-      linear-gradient(0deg, #050b18 0%, #071122fa 23%, #050c1fba 40%, transparent 62%),
+      linear-gradient(to top, #050c1f, transparent 18%),
       linear-gradient(180deg, #0711229e, transparent 32%), var(--art);
     background-size:
-      cover,
+      100% min(53vh, 99vw),
       cover,
       auto min(53vh, 99vw);
     background-position:
-      center,
+      center top,
       center,
       84% 0;
     background-color: #050c1f;
